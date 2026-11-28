@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "linkpulse"
+version = "0.1.0"
+description = "Catch broken affiliate links, soft 200-OK out-of-stock pages, and silent redirect hijacks across blogs & newsletters"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Tamim Mahmud" }]
+keywords = ["links", "affiliate", "markdown", "newsletter", "sitemap", "cli", "github-actions"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Internet :: WWW/HTTP",
+]
+
+[project.scripts]
+linkpulse = "linkpulse:main"
+
+[tool.setuptools]
+py-modules = ["linkpulse"]

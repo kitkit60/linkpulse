@@ -1,0 +1,44 @@
+name: Check links
+
+# Free GitHub Actions example. The scan below uses local fixtures so it passes
+# out of the box. For real posts, change the scan step to:
+#
+#   - name: Scan posts
+#     run: python linkpulse.py scan ./posts --format markdown
+#
+# Or check a feed with a repository variable:
+#
+#   - name: Scan feed
+#     run: python linkpulse.py scan "${{ vars.FEED_URL }}" --format markdown
+#
+# Exit 0 = clean, 1 = broken links, 2 = runtime error. Bot blocks and redirect
+# warnings do not fail the job unless --fail-on-warnings is passed.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check-links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Unit and CLI tests
+        run: python -m unittest discover -v
+      - name: Scan example posts (offline fixtures)
+        run: python linkpulse.py scan examples/posts --format table --delay 0 --jitter 0
+      - name: Demonstrate soft-failure detection
+        run: |
+          set +e
+          python linkpulse.py scan examples/demo --format table --delay 0 --jitter 0
+          code=$?
+          set -e
+          if [ "$code" -ne 1 ]; then
+            echo "ERROR: soft 200-OK failure not detected (exit $code)"
+            exit 1
+          fi
+          echo "Soft 200-OK failure correctly flagged with exit 1"
