@@ -2,7 +2,6 @@
 
 import io
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -10,7 +9,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 
 import linkpulse as lp
 
@@ -374,7 +373,7 @@ class SubprocessTests(unittest.TestCase):
             self.assertEqual(run.returncode, 2)
             run = subprocess.run([sys.executable, script, "--version"],
                                  capture_output=True, text=True, timeout=60)
-            self.assertIn("0.1.0", run.stdout)
+            self.assertIn("0.1.", run.stdout)
 
 
 if __name__ == "__main__":

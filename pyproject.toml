@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "linkpulse"
-version = "0.1.0"
+version = "0.1.1"
 description = "Catch broken affiliate links, soft 200-OK out-of-stock pages, and silent redirect hijacks across blogs & newsletters"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -23,5 +23,14 @@ classifiers = [
 [project.scripts]
 linkpulse = "linkpulse:main"
 
+[project.optional-dependencies]
+dev = ["ruff>=0.6"]
+
 [tool.setuptools]
 py-modules = ["linkpulse"]
+
+[tool.ruff]
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W"]

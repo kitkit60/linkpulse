@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import argparse
 import html
+import ipaddress
 import json
+import math
 import random
 import re
+import socket
 import sys
 import threading
 import time
@@ -21,12 +24,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, url2pathname
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 EXIT_OK = 0
 EXIT_BROKEN = 1
@@ -135,6 +138,43 @@ def _params(url: str) -> Set[str]:
     return {key for key, _ in parse_qsl(urlsplit(url).query, keep_blank_values=True)}
 
 
+def _forbidden_address(url: str) -> Optional[str]:
+    """Return a reason when a URL targets a non-public address or scheme.
+
+    Called for every hop so redirect destinations are revalidated. DNS names
+    are resolved before the request; a changing answer between check and
+    connect (DNS rebinding) remains a residual risk for any urllib-based tool.
+    """
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "INVALID_URL"
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https"):
+        return "UNSUPPORTED_SCHEME"
+    host = parts.hostname
+    if not host:
+        return "MISSING_HOST"
+    port = parts.port or (443 if scheme == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (OSError, ValueError):
+        return "NAME_RESOLUTION_ERROR"
+    addresses = []
+    for info in infos:
+        try:
+            address = ipaddress.ip_address(info[4][0])
+        except (ValueError, IndexError):
+            continue
+        if (address.is_private or address.is_loopback or address.is_link_local
+                or address.is_multicast or address.is_reserved or address.is_unspecified):
+            return "BLOCKED_PRIVATE_ADDRESS"
+        addresses.append(address)
+    if not addresses:
+        return "NAME_RESOLUTION_ERROR"
+    return None
+
+
 def meta_refresh_url(text: str) -> Optional[str]:
     for match in re.finditer(r"<meta\b[^>]*>", text, re.I):
         tag = match.group(0)
@@ -186,7 +226,9 @@ class HttpClient:
 
     def __init__(self, timeout: float = 10.0, delay: float = 0.3,
                  jitter: float = 0.2, max_hops: int = 8, max_retries: int = 3,
-                 backoff: float = 0.5, opener=None, affiliate_keys: Sequence[str] = DEFAULT_AFFILIATE_KEYS):
+                 backoff: float = 0.5, opener=None, affiliate_keys: Sequence[str] = DEFAULT_AFFILIATE_KEYS,
+                 allow_file: bool = True, file_root: Optional[Path] = None,
+                 validate_target: Optional[bool] = None):
         self.timeout = timeout
         self.delay = delay
         self.jitter = jitter
@@ -195,6 +237,9 @@ class HttpClient:
         self.backoff = backoff
         self.opener = opener if opener is not None else build_opener(_NoRedirect)
         self.affiliate_keys = set(affiliate_keys)
+        self.allow_file = allow_file
+        self.file_root = file_root
+        self.validate_target = (opener is None) if validate_target is None else validate_target
         self._last: Dict[str, float] = {}
         self._lock = threading.Lock()
 
@@ -214,13 +259,19 @@ class HttpClient:
 
     def _request(self, url: str) -> Tuple[Optional[int], dict, str, Optional[str]]:
         if url.startswith("file://"):
-            path = Path(url2pathname(urlsplit(url).path))
+            path = Path(url2pathname(urlsplit(url).path)).resolve()
+            if not self.allow_file or (self.file_root is not None and
+                                       not path.is_relative_to(self.file_root)):
+                return None, {}, "", "BLOCKED_TARGET"
             try:
                 body = path.read_bytes()[:MAX_BYTES]
             except OSError as exc:
                 return None, {}, "", "CONNECTION_ERROR: %s" % (exc.strerror or "unreadable file")
             return 200, {}, body.decode("utf-8", "replace"), None
 
+        blocked = _forbidden_address(url) if self.validate_target else None
+        if blocked:
+            return None, {}, "", "BLOCKED_TARGET"
         self._pace(url)
         request = Request(url, headers=dict(BROWSER_HEADERS))
         for attempt in range(self.max_retries + 1):
@@ -277,6 +328,9 @@ class HttpClient:
             if not location:
                 break
             target = urljoin(current, location)
+            if current.startswith(("http://", "https://")) and target.startswith("file://"):
+                error = "BLOCKED_TARGET"
+                break
             before, after = _params(current) & self.affiliate_keys, _params(target) & self.affiliate_keys
             hops.append(Hop(current, target, status, kind,
                             sorted(before - after), sorted(after - before)))
@@ -473,7 +527,12 @@ def classify(link: Link, result: FetchResult, phrases: Sequence[str],
     reason = "Link responded HTTP %s" % result.status
     fix = "No action needed."
 
-    if result.error == "BOT_BLOCKED_UNVERIFIED" or result.status in BLOCKED_STATUSES:
+    if result.error == "BLOCKED_TARGET":
+        classification, severity = "BLOCKED_UNVERIFIED", "warning"
+        reason = "target is a private/non-HTTP address or file outside the scanned tree"
+        fix = "Not scanned: only public HTTP(S) destinations are checked. Verify manually if intended."
+
+    elif result.error == "BOT_BLOCKED_UNVERIFIED" or result.status in BLOCKED_STATUSES:
         classification, severity = "BOT_BLOCKED_UNVERIFIED", "warning"
         reason = "HTTP %s from anti-bot/WAF; link status cannot be verified automatically" % result.status
         fix = "Open the link in a real browser to verify. Not counted as a dead link."
@@ -597,6 +656,14 @@ def run_scan(args: argparse.Namespace) -> int:
     keys = list(DEFAULT_AFFILIATE_KEYS) + list(args.affiliate_param)
     client = HttpClient(timeout=args.timeout, delay=args.delay, jitter=args.jitter,
                         max_retries=args.max_retries, affiliate_keys=keys)
+    local_target = Path(args.target)
+    if local_target.exists():
+        client.allow_file = True
+        client.file_root = (local_target if local_target.is_dir()
+                            else local_target.resolve().parent)
+    else:
+        client.allow_file = False
+        client.file_root = None
     links = collect_links(args.target, client)
     unique: Dict[str, List[Link]] = {}
     for link in links:
@@ -659,6 +726,16 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if hasattr(args, "timeout") and (not math.isfinite(args.timeout) or args.timeout <= 0):
+            raise LinkpulseError("--timeout must be a finite positive number")
+        for name in ("delay", "jitter"):
+            value = getattr(args, name, None)
+            if value is not None and (not math.isfinite(value) or value < 0):
+                raise LinkpulseError("--%s must be finite and non-negative" % name)
+        if getattr(args, "workers", 1) < 1:
+            raise LinkpulseError("--workers must be at least 1")
+        if getattr(args, "max_retries", 0) < 0:
+            raise LinkpulseError("--max-retries must be non-negative")
         return int(args.func(args))
     except LinkpulseError as exc:
         print("linkpulse: error: %s" % exc, file=sys.stderr)

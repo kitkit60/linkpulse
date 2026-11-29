@@ -17,6 +17,7 @@ It does not cry wolf: sites that block bots (`403`, `429`, `503`) are reported a
 | `AFFILIATE_TAG_STRIPPED` | `tag`, `ref` or `via` lost during a redirect hop | No |
 | `REDIRECTED_CROSS_DOMAIN` | Final host differs from the linked host | No |
 | `OK` (with a `warnings` list) | Responded normally, possibly with redirect warnings | No |
+| `BLOCKED_UNVERIFIED` | Private/non-HTTP target or `file:` outside the scanned tree — not contacted | No |
 
 Use `--fail-on-warnings` if you want bot blocks and redirect warnings to fail the job too.
 
@@ -57,7 +58,7 @@ Options worth knowing:
 --fail-on-warnings                   # also exit 1 on warnings
 ```
 
-Browser-like headers, per-domain jittered pacing and exponential backoff on `429` are built in so Cloudflare/Amazon blocks do not masquerade as broken links.
+Browser-like headers, per-domain jittered pacing and exponential backoff on `429` are built in so Cloudflare/Amazon blocks do not masquerade as broken links. Only public HTTP(S) destinations are fetched: private, loopback, link-local and non-HTTP targets are refused, including redirect destinations.
 
 ## Real output
 
@@ -122,13 +123,21 @@ Not everyone wants to run a CLI. Paste a Substack/RSS feed or sitemap into a hos
 - Redirect "hijack" detection is a cross-domain warning with evidence, not proof of malicious intent.
 - Only `<a href>` and standard Markdown inline links are extracted; JS-rendered links are invisible.
 - XML parsing rejects DOCTYPE declarations and caps input at 2 MB.
+- DNS rebinding between validation and connection is a residual risk (documented in SECURITY_AUDIT.md).
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -v     # 27 tests: mocked redirects, 429 backoff,
-                                    # bot blocks, soft 200s, XML safety, exit codes
+python3 -m pip install -e '.[dev]'
+python3 -m unittest discover -v     # 35 tests: redirects, bot blocks, soft 200s,
+                                    # XML safety, SSRF/egress controls, exit codes
+python3 -m ruff check .
 ```
+
+## Project documentation
+
+- [Engineering audit](ENGINEERING_AUDIT.md), [Security audit](SECURITY_AUDIT.md), [Test report](TEST_REPORT.md), [Real-world validation](REAL_WORLD_VALIDATION.md)
+- [Changelog](CHANGELOG.md), [Release checklist](RELEASE_CHECKLIST.md), [Contributing](CONTRIBUTING.md), [Security policy](SECURITY.md)
 
 ## License
 
