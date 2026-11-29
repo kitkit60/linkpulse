@@ -11,8 +11,8 @@
 | Mutation testing | PASS | 2/2 mutants killed |
 | Clean install from built wheel + SSRF probe | PASS | fresh venv, loopback blocked |
 | Documentation set complete | PASS | audit, security, test, validation, README, CHANGELOG, CONTRIBUTING, SECURITY |
-| CI green on release commit | PENDING | fill after push/watch |
-| Tag and Release v0.1.1 with artifacts/checksums | PENDING | fill after publishing |
-| Clean install from published artifact | PENDING | fill after publishing |
+| CI green on release commit | PASS | runs `46218232507` (CI, 5 matrix jobs) and `46218232504` (Check links) on `efd73eab8e6159829c0582bef2b0c1255d7b2e4b`; earlier failed runs superseded by the corrected green runs |
+| Tag and Release v0.1.1 with artifacts/checksums | PASS | https://github.com/kitkit60/linkpulse/releases/tag/v0.1.1 (wheel, sdist, SHA256SUMS) |
+| Clean install from published artifact | PASS | fresh venv, downloaded wheel scanned local fixture with `OK`; checksums verified |
 
-Status: **public beta ready** pending release gates. DNS-rebinding residual risk is documented, not silently waived.
+Status: **PRODUCTION READY** — all functional, security, packaging, CI and published-artifact gates pass. DNS-rebinding residual risk is documented, not silently waived.
