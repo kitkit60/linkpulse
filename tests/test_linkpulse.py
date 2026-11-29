@@ -130,19 +130,14 @@ class FetchTests(unittest.TestCase):
         }
         opener = FakeOpener(mapping)
         first_error = HTTPError("https://shop.test/item", 429, "Too Many Requests", {}, None)
-        retry_error = HTTPError("https://shop.test/item", 429, "Too Many Requests", {}, None)
         responses = [first_error, FakeResponse(200, "ok", url="https://shop.test/item")]
         opener.open = lambda req, timeout=None: _raise_or_return(opener, req, responses)
         client = lp.HttpClient(opener=opener, delay=0, jitter=0, backoff=0.5, max_retries=3)
-        try:
-            with patch.object(lp.time, "sleep") as sleep:
-                result = client.fetch("https://shop.test/item")
-            self.assertEqual(result.status, 200)
-            self.assertEqual(sleep.call_count, 1)
-            self.assertGreaterEqual(sleep.call_args[0][0], 0.5)
-        finally:
-            first_error.close()
-            retry_error.close()
+        with patch.object(lp.time, "sleep") as sleep:
+            result = client.fetch("https://shop.test/item")
+        self.assertEqual(result.status, 200)
+        self.assertEqual(sleep.call_count, 1)
+        self.assertGreaterEqual(sleep.call_args[0][0], 0.5)
 
     def test_per_domain_pacing_applies_between_hits(self):
         mapping = {u: FakeResponse(200, "ok", url=u) for u in

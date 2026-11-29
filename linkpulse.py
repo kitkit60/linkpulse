@@ -659,7 +659,7 @@ def run_scan(args: argparse.Namespace) -> int:
     local_target = Path(args.target)
     if local_target.exists():
         client.allow_file = True
-        client.file_root = (local_target if local_target.is_dir()
+        client.file_root = (local_target.resolve() if local_target.is_dir()
                             else local_target.resolve().parent)
     else:
         client.allow_file = False
